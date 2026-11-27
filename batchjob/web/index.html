@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>批量推理作业控制台</title>
+<style>
+  :root {
+    --bg: #15181d; --panel: #1d2229; --panel2: #242a33; --line: #313945;
+    --text: #d6dbe2; --muted: #8b95a3; --accent: #6ea8fe; --ok: #4cc38a;
+    --warn: #e0a458; --bad: #e56767; --chip: #2b333e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header { padding: 18px 24px 10px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0 0 4px; font-size: 19px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  main { padding: 20px 24px 60px; max-width: 1180px; margin: 0 auto; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 18px; margin-bottom: 18px;
+  }
+  .panel h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); }
+  form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  input, select, button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 10px; font-size: 13px;
+  }
+  input { min-width: 220px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #24406e; border-color: #34588f; }
+  button.danger { border-color: #7a3f3f; }
+  .gen { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; overflow: hidden; }
+  .gen-head {
+    display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    padding: 11px 16px; background: var(--panel2); cursor: pointer;
+  }
+  .gen-head .gid { font-family: ui-monospace, monospace; font-weight: 600; }
+  .jobs { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 14px; padding: 14px 16px; }
+  .job { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 13px 14px; }
+  .job h3 { margin: 0 0 8px; font-size: 13.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  .chip { background: var(--chip); border-radius: 5px; padding: 1px 7px; color: var(--muted); }
+  .chip.range { color: #9ecbff; } .chip.hash { color: #d2a8ff; }
+  .badge { border-radius: 20px; padding: 1px 9px; font-size: 12px; border: 1px solid var(--line); }
+  .b-completed { color: var(--ok); border-color: #2f5c47; }
+  .b-running { color: var(--accent); border-color: #34588f; }
+  .b-failed, .b-pending { color: var(--warn); border-color: #6e5530; }
+  .b-bad { color: var(--bad); border-color: #7a3f3f; }
+  .bar { height: 7px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin: 8px 0 6px; }
+  .bar > i { display: block; height: 100%; background: var(--ok); }
+  .muted { color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 9px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none;
+    align-items: center; justify-content: center; z-index: 10;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    width: min(760px, 92vw); max-height: 84vh; overflow: auto; padding: 18px 20px;
+  }
+  .modal pre {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
+    padding: 10px; white-space: pre-wrap; word-break: break-all; font-size: 12.5px;
+  }
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 16px; display: none; max-width: 80vw;
+  }
+  .toast.err { border-color: #7a3f3f; color: #f0a3a3; }
+  .drift { color: var(--warn); font-size: 12.5px; margin-top: 6px; }
+  .inline-form { display: inline-flex; gap: 6px; }
+  .inline-form input { min-width: 150px; padding: 5px 8px; }
+  .inline-form button { padding: 5px 10px; }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .mismatch { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>批量推理作业控制台</h1>
+  <div class="sub">世代 = 输入快照哈希 × 模型身份 × 模型版本 · 两代结果物理隔离，禁止拼合 · 每 5 秒自动刷新</div>
+</header>
+<main>
+  <section class="panel">
+    <h2>新建世代作业</h2>
+    <form id="create-form">
+      <input name="input" placeholder="输入文件绝对路径（.jsonl / 文本）" required />
+      <input name="model" id="model-input" placeholder="模型名称，如 stub-v1" value="stub-v1" required style="min-width:150px" />
+      <select name="schemes">
+        <option value="range,hash">两种分片：range + hash</option>
+        <option value="range">仅 range</option>
+        <option value="hash">仅 hash</option>
+      </select>
+      <input name="shards" type="number" min="1" value="4" style="min-width:80px" title="分片数" />
+      <button class="primary" type="submit">创建</button>
+      <span class="muted" id="model-hint"></span>
+    </form>
+  </section>
+
+  <div class="toolbar">
+    <button id="refresh-btn">立即刷新</button>
+    <label class="muted"><input type="checkbox" id="auto" checked style="min-width:0;width:auto" /> 自动刷新</label>
+    <span class="muted" id="updated-at"></span>
+  </div>
+  <div id="generations"></div>
+</main>
+
+<div class="modal-bg" id="modal-bg">
+  <div class="modal">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0;font-size:15px" id="modal-title">抽查</h2>
+      <button id="modal-close">关闭</button>
+    </div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function toast(msg, isErr = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "toast open" + (isErr ? " err" : "");
+  setTimeout(() => t.className = "toast", 6000);
+}
+
+async function api(path, opts) {
+  const resp = await fetch(path, opts);
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || ("HTTP " + resp.status));
+  return data;
+}
+
+async function loadModels() {
+  try {
+    const data = await api("/api/models");
+    $("#model-hint").textContent = "可用：" + data.backends.join("  ");
+  } catch (_) { /* 忽略 */ }
+}
+
+function pct(done, total) {
+  return total ? Math.round(done * 1000 / total) / 10 : 0;
+}
+
+function driftLine(drift) {
+  if (!drift.input_changed && drift.model_available && !drift.model_changed) return "";
+  return `<div class="drift">⚠ 漂移：${esc(drift.detail)}</div>`;
+}
+
+function shardTable(job) {
+  const rows = job.coverage.shards.map(s => `
+    <tr>
+      <td class="mono">${esc(s.shard)}</td>
+      <td>${s.done}/${s.total}</td>
+      <td>${s.complete ? '<span class="badge b-completed">齐</span>'
+        : `<span class="badge b-bad">缺 ${s.missing.length}</span>`}</td>
+      <td class="mono muted">${s.complete ? "" : esc(s.missing.slice(0, 6).join(", ")) +
+        (s.missing.length > 6 ? " …" : "")}</td>
+    </tr>`).join("");
+  return `<details><summary>分片缺项明细</summary>
+    <table><thead><tr><th>分片</th><th>完成</th><th>状态</th><th>缺失记录（前 6）</th></tr></thead>
+    <tbody>${rows}</tbody></table></details>`;
+}
+
+function quarantineLine(job) {
+  if (!job.quarantine.length) return "";
+  const items = job.quarantine.map(q =>
+    `<li class="mono">${esc(q.file)} — ${esc(q.reason)}</li>`).join("");
+  return `<details><summary class="b-bad badge">隔离区（${job.quarantine.length}）</summary>
+    <ul>${items}</ul></details>`;
+}
+
+function jobCard(job) {
+  const c = job.coverage;
+  const badge = c.pass && job.status === "completed" ? "b-completed"
+    : job.status === "running" ? "b-running"
+    : c.invalid.length ? "b-bad" : "b-failed";
+  const missing = c.missing.slice(0, 8).map(id =>
+    `<button class="chip" onclick="inspect('${job.job_id}','${id}')">${esc(id)}</button>`).join(" ");
+  return `
+  <div class="job">
+    <h3>
+      <span class="chip ${job.scheme}">${esc(job.scheme)}</span>
+      <span class="mono">${esc(job.job_id)}</span>
+      <span class="badge ${badge}">${esc(job.status)}</span>
+    </h3>
+    <div class="muted mono">模型 ${esc(job.model_id)} / ${esc(job.model_version)}</div>
+    <div class="muted mono" style="margin:3px 0">输入哈希 ${esc(job.input_file_hash.slice(0, 16))}…</div>
+    <div class="bar"><i style="width:${pct(c.valid, c.total)}%"></i></div>
+    <div>${c.valid}/${c.total} 完成（${pct(c.valid, c.total)}%）·
+      缺 ${c.missing_count} · 隔离 ${c.invalid.length}</div>
+    ${driftLine(job.drift)}
+    <div class="row">
+      <button class="primary" onclick="runJob('${job.job_id}', false)">运行 / 恢复</button>
+      <button onclick="runJob('${job.job_id}', true)">锁定旧版本收尾</button>
+      <button onclick="mergeJob('${job.job_id}')">合并导出</button>
+      <button onclick="showLog('${job.job_id}')">运行日志</button>
+      ${job.has_export ? `<a href="/api/export?id=${encodeURIComponent(job.job_id)}">
+        <button>下载 JSONL</button></a>` : ""}
+    </div>
+    ${c.missing_count ? `<div class="row" style="margin-top:6px"><span class="muted">缺项抽查：</span>${missing}</div>` : ""}
+    ${shardTable(job)}
+    ${quarantineLine(job)}
+  </div>`;
+}
+
+function genBlock(gen) {
+  const jobs = gen.jobs.map(jobCard).join("");
+  const cross = gen.jobs.length === 2
+    ? `<div class="row" style="padding:0 16px 14px">
+        <button onclick="crossCheck('${gen.jobs[0].job_id}','${gen.jobs[1].job_id}')">
+          交叉校验两种分片输出（同世代）</button>
+        <span class="muted">仅在两份都完整时逐记录比对，不一致不自动拼合</span>
+      </div>` : "";
+  return `<section class="gen">
+    <div class="gen-head">
+      <span class="gid">世代 ${esc(gen.generation)}</span>
+      <span class="chip">分片策略：${esc(gen.schemes.join(" + "))}</span>
+      <span class="badge ${gen.all_complete ? "b-completed" : "b-running"}">
+        ${gen.all_complete ? "全部完成" : "进行中 / 有缺项"}</span>
+    </div>
+    <div class="jobs">${jobs}</div>
+    ${cross}
+  </section>`;
+}
+
+async function refresh() {
+  try {
+    const [gens] = await Promise.all([api("/api/generations"), refreshJobDetails()]);
+    $("#generations").innerHTML = gens.length
+      ? gens.map(genBlock).join("")
+      : '<p class="muted">还没有作业。用上方表单创建第一个世代。</p>';
+    $("#updated-at").textContent = "更新于 " + new Date().toLocaleTimeString();
+  } catch (err) {
+    toast("刷新失败：" + err.message, true);
+  }
+}
+
+let detailCache = [];
+async function refreshJobDetails() {
+  const list = await api("/api/jobs");
+  detailCache = list;
+  return list;
+}
+
+async function runJob(jobId, lockOld) {
+  const cached = detailCache.find(j => j.job_id === jobId) || {};
+  const model = prompt(
+    `作业 ${jobId}\n输入本次使用的模型名称（漂移时会被拦截）：`,
+    cached.model_id === "stub"
+      ? (cached.model_version || "stub-v1").replace(/-1\.0$/, "").replace("stub-", "stub-")
+      : (cached.model_id || "stub-v1")
+  );
+  if (!model) return;
+  try {
+    const info = await api("/api/run", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({job_id: jobId, model, lock_old: lockOld})
+    });
+    toast(`后台任务已启动（PID ${info.pid}），日志：${info.log}`);
+    setTimeout(refresh, 800);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+async function mergeJob(jobId) {
+  try {
+    const r = await api("/api/merge", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({job_id: jobId})
+    });
+    if (r.missing.length) toast(`仍有 ${r.missing.length} 条缺项，拒绝导出`, true);
+    else toast(`合并完成 ${r.merged}/${r.total}：${r.export_path}`);
+    refresh();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function crossCheck(a, b) {
+  try {
+    const r = await api("/api/merge", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({job_id: a, with_job: b})
+    });
+    if (r.missing.length) toast(`存在缺项，无法校验：${r.missing.length} 条`, true);
+    else if (r.mismatches.length)
+      toast(`发现 ${r.mismatches.length} 条输出不一致，未拼合：` + r.mismatches.slice(0, 3).join(","), true);
+    else toast(`交叉校验通过：${r.total} 条记录两种分片输出完全一致`);
+  } catch (err) { toast(err.message, true); }
+}
+
+async function inspect(jobId, recordId) {
+  try {
+    const data = await api(`/api/result?job_id=${encodeURIComponent(jobId)}&record_id=${encodeURIComponent(recordId)}`);
+    $("#modal-title").textContent = "抽查 " + recordId;
+    $("#modal-body").innerHTML = `
+      <h3 style="font-size:13px">输入（index ${data.record.index}）</h3>
+      <pre>${esc(data.record.text)}</pre>
+      <h3 style="font-size:13px">输出</h3>
+      ${data.result ? `<pre>${esc(data.result.output)}</pre>
+        <p class="muted mono">模型 ${esc(data.result.model_id)}/${esc(data.result.model_version)}
+        · 世代 ${esc(data.result.generation)} · 耗时 ${data.result.elapsed_ms} ms
+        · 第 ${data.result.run_seq} 轮运行落盘</p>`
+        : '<p class="badge b-failed">缺项：该记录尚无有效结果（损坏结果会出现在隔离区）</p>'}`;
+    $("#modal-bg").classList.add("open");
+  } catch (err) { toast(err.message, true); }
+}
+
+async function showLog(jobId) {
+  try {
+    const data = await api(`/api/run-log?id=${encodeURIComponent(jobId)}`);
+    $("#modal-title").textContent = "运行日志 " + jobId;
+    $("#modal-body").innerHTML =
+      `<p class="muted">状态：${esc(data.state)}${data.pid ? " · PID " + data.pid : ""}
+       ${data.exit_code !== undefined && data.exit_code !== null ? " · 退出码 " + data.exit_code : ""}</p>
+       <pre>${esc(data.log_tail || "（暂无日志）")}</pre>`;
+    $("#modal-bg").classList.add("open");
+  } catch (err) { toast(err.message, true); }
+}
+
+$("#modal-close").onclick = () => $("#modal-bg").classList.remove("open");
+$("#modal-bg").onclick = (e) => { if (e.target.id === "modal-bg") e.target.classList.remove("open"); };
+$("#refresh-btn").onclick = refresh;
+$("#create-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const data = await api("/api/create", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.fromEntries(fd))
+    });
+    toast(`已创建世代 ${data.generation}：${data.jobs.join(", ")}`);
+    refresh();
+  } catch (err) { toast(err.message, true); }
+};
+
+loadModels();
+refresh();
+setInterval(() => { if ($("#auto").checked) refresh(); }, 5000);
+</script>
+</body>
+</html>

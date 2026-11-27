@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "batchjob"
+version = "0.1.0"
+description = "本地文件批量推理作业系统：稳定标识、世代隔离、崩溃恢复、双分片交叉校验"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+batchjob = "batchjob.cli:main"
+
+[tool.setuptools]
+packages = ["batchjob", "batchjob.web"]

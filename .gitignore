@@ -32,3 +32,8 @@ test-results/
 *.sqlite3-shm
 *.sqlite3-journal
 !*.traineddata.gz
+
+# batchjob 本地作业存储
+.batchjob-store/
+store/
+
